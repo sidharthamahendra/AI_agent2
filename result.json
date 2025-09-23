@@ -1,0 +1,366 @@
+{
+  "name": "AI Agent - Advanced Workflow Automation for Data Retrieval",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "ai-agent-etl",
+        "options": {}
+      },
+      "id": "1",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "prompt": "You are an ETL AI Agent. Parse this instruction: {{$json[\"body\"][\"instruction\"]}} into JSON {source, destination, transformations}."
+      },
+      "id": "2",
+      "name": "LangChain LLM Parser",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [450, 300],
+      "credentials": {
+        "openAiApi": "your-openai-api"
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "const instr = $json[\"text\"];\nlet parsed;\ntry {\n  parsed = JSON.parse(instr);\n} catch (e) {\n  parsed = { source: \"GoogleSheets\", destination: \"SQLite\", transformations: \"clean_nulls\" };\n}\nreturn [{ json: parsed }];"
+      },
+      "id": "3",
+      "name": "Parse JSON Output",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json[\"source\"]}}",
+              "operation": "contains",
+              "value2": "GoogleSheets"
+            }
+          ]
+        }
+      },
+      "id": "4",
+      "name": "IF Source = Google Sheets",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [950, 150]
+    },
+    {
+      "parameters": {
+        "operation": "lookup",
+        "sheetId": "your-google-sheet-id",
+        "range": "Sheet1!A1:Z100"
+      },
+      "id": "5",
+      "name": "Google Sheets - Get Data",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 2,
+      "position": [1200, 150],
+      "credentials": {
+        "googleApi": "your-google-api-credentials"
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json[\"source\"]}}",
+              "operation": "contains",
+              "value2": "MySQL"
+            }
+          ]
+        }
+      },
+      "id": "6",
+      "name": "IF Source = MySQL",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [950, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM customers LIMIT 100;"
+      },
+      "id": "7",
+      "name": "MySQL - Get Data",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 1,
+      "position": [1200, 300],
+      "credentials": {
+        "mySql": "your-mysql-connection"
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.example.com/data",
+        "responseFormat": "json"
+      },
+      "id": "8",
+      "name": "HTTP Request - API Data",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [1200, 450]
+    },
+    {
+      "parameters": {
+        "functionCode": "const rows = items[0].json.rows || items;\n// 1. Remove duplicates by email\nlet unique = [];\nlet seen = new Set();\nfor (const r of rows) {\n  if (!seen.has(r.email)) {\n    seen.add(r.email);\n    unique.push(r);\n  }\n}\n// 2. Clean null values\nunique = unique.filter(r => r.email);\n// 3. Normalize dates\nunique = unique.map(r => ({...r, signup_date: new Date(r.signup_date).toISOString()}));\nreturn unique.map(u => ({json: u}));"
+      },
+      "id": "9",
+      "name": "Transform Data",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1450, 250]
+    },
+    {
+      "parameters": {
+        "functionCode": "for (const item of items) {\n  if (!item.json.name || !item.json.email) {\n    throw new Error(\"Schema validation failed: Missing required fields\");\n  }\n}\nreturn items;"
+      },
+      "id": "10",
+      "name": "Validate Schema",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1700, 250]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO customers (name, email, signup_date) VALUES ({{ $json[\"name\"] }}, {{ $json[\"email\"] }}, {{ $json[\"signup_date\"] }});"
+      },
+      "id": "11",
+      "name": "SQLite - Insert Data",
+      "type": "n8n-nodes-base.sqlite",
+      "typeVersion": 1,
+      "position": [1950, 250],
+      "credentials": {
+        "sqlite": "your-sqlite-db"
+      }
+    },
+    {
+      "parameters": {
+        "fileName": "/data/workflow_logs.txt",
+        "data": "={{$json}}"
+      },
+      "id": "12",
+      "name": "Log Data",
+      "type": "n8n-nodes-base.writeBinaryFile",
+      "typeVersion": 1,
+      "position": [2200, 250]
+    },
+    {
+      "parameters": {
+        "fromEmail": "you@example.com",
+        "toEmail": "notify@example.com",
+        "subject": "✅ ETL Workflow Completed",
+        "text": "Data successfully transferred and loaded into SQLite."
+      },
+      "id": "13",
+      "name": "Send Email Notification",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [2450, 150],
+      "credentials": {
+        "smtp": "your-smtp-credentials"
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "accessToken",
+        "channel": "#etl-alerts",
+        "text": "ETL workflow completed successfully 🚀"
+      },
+      "id": "14",
+      "name": "Send Slack Notification",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 1,
+      "position": [2450, 350],
+      "credentials": {
+        "slackApi": "your-slack-api"
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "you@example.com",
+        "toEmail": "admin@example.com",
+        "subject": "❌ ETL Workflow Failed",
+        "text": "An error occurred during the workflow. Please check logs."
+      },
+      "id": "15",
+      "name": "Error Notification",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [2450, 500],
+      "credentials": {
+        "smtp": "your-smtp-credentials"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "LangChain LLM Parser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LangChain LLM Parser": {
+      "main": [
+        [
+          {
+            "node": "Parse JSON Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse JSON Output": {
+      "main": [
+        [
+          {
+            "node": "IF Source = Google Sheets",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF Source = MySQL",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP Request - API Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Source = Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Get Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Source = MySQL": {
+      "main": [
+        [
+          {
+            "node": "MySQL - Get Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Get Data": {
+      "main": [
+        [
+          {
+            "node": "Transform Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MySQL - Get Data": {
+      "main": [
+        [
+          {
+            "node": "Transform Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request - API Data": {
+      "main": [
+        [
+          {
+            "node": "Transform Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform Data": {
+      "main": [
+        [
+          {
+            "node": "Validate Schema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Schema": {
+      "main": [
+        [
+          {
+            "node": "SQLite - Insert Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQLite - Insert Data": {
+      "main": [
+        [
+          {
+            "node": "Log Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Data": {
+      "main": [
+        [
+          {
+            "node": "Send Email Notification",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Slack Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error Notification",
+            "type": "error",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "versionId": "2"
+}
